@@ -1,0 +1,2 @@
+import type {Terms} from './domain';
+export function supportCosts(terms:Terms){const categories=terms.support?.categories||[];const lines=categories.map(category=>({category,amount:terms.support?.estimates?.[category]||0}));const total=lines.reduce((s,l)=>s+l.amount,0);return {lines,total,percent:terms.budget?total/terms.budget*100:0,remaining:terms.budget-total,cap:Math.floor(terms.budget*(terms.support?.allowancePercent||5)/100)};}

@@ -1,0 +1,28 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFileSync} from 'node:fs';
+import {beforeAll,afterAll,it,expect} from 'vitest';
+import {createContract,transition,type Contract} from '../lib/domain';
+import {voucherReceipt} from '../lib/vouchers';
+let db:PGlite;
+const p='10000000-0000-4000-8000-000000000001',u='10000000-0000-4000-8000-000000000002',stranger='10000000-0000-4000-8000-000000000003',cid='20000000-0000-4000-8000-000000000001';
+let base:Contract;
+beforeAll(async()=>{db=new PGlite();await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create schema storage;create table storage.buckets(id text,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);insert into auth.users values('${p}'),('${u}'),('${stranger}');`);let sql=readFileSync('supabase/migrations/001_kontract.sql','utf8').replace('alter publication supabase_realtime add table public.messages;','');await db.exec(sql);await db.exec('grant usage on schema public,auth to authenticated;grant select on all tables in schema public to authenticated;');base=createContract(cid,p,'provider','client@example.com',{title:'Database test contract',scope:'A sufficiently detailed project scope for concurrency tests.',deliverables:'A finished deliverable',skill:'Design',budget:20000000,start:'2026-11-01',end:'2026-11-10',revisions:2,milestones:[{id:'m',title:'Delivery',percent:100}]});base.clientId=u;base.status='active';base.milestones[0].state='funded';await db.query('insert into public.contracts(id,creator_id,provider_id,client_id,recipient_email,data) values($1,$2,$2,$3,$4,$5)',[cid,p,u,'client@example.com',JSON.stringify(base)]);},30000);
+afterAll(async()=>{await db.close();});
+it('RLS excludes a third user from contracts and messages',async()=>{await db.query('insert into public.messages(contract_id,sender_id,body) values($1,$2,$3)',[cid,p,'A private message']);await db.exec(`set role authenticated;set request.jwt.claim.sub='${stranger}';`);expect((await db.query('select * from public.contracts')).rows).toHaveLength(0);expect((await db.query('select * from public.messages')).rows).toHaveLength(0);await db.exec(`set request.jwt.claim.sub='${u}';`);expect((await db.query('select * from public.contracts')).rows).toHaveLength(1);await db.exec('reset role;');});
+it('client role cannot invoke privileged mutation RPCs',async()=>{await db.exec(`set role authenticated;set request.jwt.claim.sub='${p}';`);await expect(db.query('select public.save_contract($1,$2,$3,$4)',[cid,p,0,JSON.stringify(base)])).rejects.toThrow(/permission denied/);await db.exec('reset role;');});
+it('concurrent reservations cannot both spend the same available balance',async()=>{const a=transition(base,p,{type:'reserve',category:'hub',amount:750000},'2026-11-05T12:00:00Z'),b=transition(base,p,{type:'reserve',category:'ride',amount:750000},'2026-11-05T12:00:00Z');const save=(c:Contract)=>db.query<{ok:boolean}>('select public.save_contract($1,$2,$3,$4) as ok',[cid,p,0,JSON.stringify(c)]);const results=await Promise.all([save(a),save(b)]);expect(results.filter(r=>r.rows[0].ok)).toHaveLength(1);const {rows}=await db.query<{data:Contract}>('select data from contracts where id=$1',[cid]);expect(()=>transition(rows[0].data,p,{type:'reserve',category:'energy',amount:750000},'2026-11-05T12:00:00Z')).toThrow(/available/);});
+it('invitation claims require correct email and cannot overwrite participants',async()=>{let c=createContract('20000000-0000-4000-8000-000000000002',p,'provider','client@example.com',base.terms);c=transition(c,p,{type:'send',version:1,hash:'testhash',expires:'2099-01-01T00:00:00Z'});await db.query('insert into contracts(id,creator_id,provider_id,recipient_email,revision,data) values($1,$2,$2,$3,$4,$5)',[c.id,p,c.recipientEmail,c.revision,JSON.stringify(c)]);await expect(db.query('select claim_invite($1,$2,$3)',['testhash',stranger,'wrong@example.com'])).rejects.toThrow(/unavailable/);await db.query('select claim_invite($1,$2,$3)',['testhash',u,'client@example.com']);await expect(db.query('select claim_invite($1,$2,$3)',['testhash',stranger,'client@example.com'])).rejects.toThrow(/claimed/);});
+it('finds an exact voucher code and records only one concurrent desk use',async()=>{
+ const now='2026-11-05T12:00:00Z';
+ const reserved=transition({...base,id:'20000000-0000-4000-8000-000000000006'},p,{type:'reserve',category:'energy',amount:250000},now);
+ const creditId=reserved.credits[0].id;
+ const issued=transition(reserved,p,{type:'redeem',creditId},now);
+ await db.query('insert into contracts(id,creator_id,provider_id,client_id,recipient_email,revision,data) values($1,$2,$2,$3,$4,$5,$6)',[issued.id,p,u,issued.recipientEmail,issued.revision,issued]);
+ const lookup=()=>db.query<{data:Contract}>('select data from public.contracts where data @> $1::jsonb',[{credits:[{voucher:issued.credits[0].voucher}]}]);
+ expect((await lookup()).rows).toHaveLength(1);
+ const used=transition(issued,p,{type:'use_voucher',creditId},now);
+ const save=()=>db.query<{ok:boolean}>('select public.save_contract($1,$2,$3,$4) as ok',[issued.id,p,issued.revision,used]);
+ expect((await Promise.all([save(),save()])).map(r=>r.rows[0].ok).sort()).toEqual([false,true]);
+ const record=(await lookup()).rows[0].data;
+ expect(voucherReceipt(record,record.credits[0],Date.parse(now))?.status).toBe('used');
+});

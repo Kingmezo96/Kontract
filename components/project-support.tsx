@@ -1,0 +1,16 @@
+'use client';
+import { WritingControl } from './writing-control';
+import {Building2,Car,Zap,Check} from 'lucide-react';
+import {hubs} from '@/lib/hubs';
+import {CostSummary} from './cost-summary';
+import type {Terms} from '@/lib/domain';
+export function ProjectSupport({terms,onChange}:{terms:Terms;onChange:(t:Terms)=>void}){
+ const value=terms.support||{categories:[],location:'',hub:'',notes:''};
+ const update=(patch:Partial<typeof value>)=>onChange({...terms,support:{...value,...patch}});
+
+ const choice=(key: 'hub' | 'ride' | 'energy', label: string, Icon: typeof Building2)=>{
+   const selected=value.categories.includes(key);
+   return <button type="button" aria-pressed={selected} className={selected?'selected':''} onClick={()=>update({categories:selected?value.categories.filter(category=>category!==key):[...value.categories,key]})}><Icon size={18}/>{label}{selected&&<Check size={14}/>}</button>;
+ };
+ return <section className="creation-support"><div className="section-heading"><h3>Project support</h3><span className="small muted">Optional · test services</span></div><div className="support-choices">{choice('hub','Hub centre',Building2)}<fieldset className="support-credit-group"><legend>Ride &amp; energy credits</legend><div>{choice('ride','Ride credits',Car)}{choice('energy','Energy credits',Zap)}</div></fieldset></div>{value.categories.length>0&&<div className="support-details"><div className="field"><label htmlFor="support-location">Project location</label><WritingControl input={<input id="support-location" value={value.location} maxLength={150} placeholder="City and area, e.g. Yaba, Lagos" onChange={e=>update({location:e.target.value,hub:''})}/>}/></div>{value.categories.includes('hub')&&<label className="field"><span>Hub centre · sample directory</span><select disabled={!value.location.trim()} value={value.hub} onChange={e=>update({hub:e.target.value})}><option value="">{value.location.trim()?'Choose a centre':'Enter your location first'}</option>{hubs.map(h=><option key={h.name+h.location} value={`${h.name} · ${h.location}`}>{h.name} · {h.location}</option>)}</select></label>}<div className="field"><label htmlFor="support-requirements">Support requirements</label><WritingControl input={<textarea id="support-requirements" rows={2} maxLength={1000} placeholder="Transport routes, diesel or fuel needs, workspace dates…" value={value.notes} onChange={e=>update({notes:e.target.value})}/>} formatting={false}/></div><label className="field"><span>Shared support allowance (%)</span><input type="number" min="5" max="10" value={value.allowancePercent||5} onChange={e=>update({allowancePercent:Number(e.target.value)})}/></label>{value.categories.map(category=><label className="field" key={category}><span>{{hub:'Hub',ride:'Transport',energy:'Energy'}[category]} estimate (₦)</span><input type="number" min="0" step="0.01" value={(value.estimates?.[category]||0)/100} onChange={e=>update({estimates:{hub:0,ride:0,energy:0,...value.estimates,[category]:Math.round(Number(e.target.value)*100)}})}/></label>)}<CostSummary terms={terms}/><p className="small muted">Saved with your project details for follow-up. Names imported from the original sample. Rates and bookings require confirmation. Credits become available after acceptance and funding, subject to eligibility and the shared 5–10% cap.</p></div>}</section>;
+}
