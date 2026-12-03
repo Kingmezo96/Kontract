@@ -585,5 +585,6 @@ h1{font-size:32px;font-weight:550;letter-spacing:-1.2px}h2{font-size:19px;font-w
 .voucher-desk{border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
 .voucher-list-heading{flex-wrap:wrap}
 .credit-card.ride .text-button+.text-button{margin-left:12px}
+@media(min-width:900px){.credit-categories.project-credit-options{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:440px){.voucher-actions .button,.voucher-lookup-form .button{width:100%;justify-content:center}}
 @media(max-width:680px){.funding-layout,.wallet-overview{grid-template-columns:minmax(0,1fr)}.workspace-dialog-overlay{align-items:safe start}.tabs{overflow-x:auto;white-space:nowrap}.wallet-activity li{gap:8px}}

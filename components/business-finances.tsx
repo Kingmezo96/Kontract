@@ -6,7 +6,7 @@ import {money} from '@/lib/domain';
 import {businessTransactions,filterTransactions,financeCsv,financeDate,transactionMethod,transactionName,type FinanceView} from '@/lib/business-finances';
 
 export function BusinessFinances({contracts,actor,wallet,credit,content,hasBusiness=true}:{contracts:Contract[];actor:string;wallet:number;credit:number;content:ReactNode;hasBusiness?:boolean}){
-  const [view,setView]=useState<FinanceView>(hasBusiness?'payments':'wallet');
+  const [view,setView]=useState<FinanceView>('wallet');
   const [days,setDays]=useState(0),[kind,setKind]=useState(''),[method,setMethod]=useState('');
   const transactions=businessTransactions(contracts,actor);
   const allForView=filterTransactions(transactions,view,{days:0,kind:'',method:''});

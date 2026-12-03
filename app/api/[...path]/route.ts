@@ -2,6 +2,7 @@ import { NextRequest,NextResponse } from 'next/server';
 import { createHash,randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { invitationPreview } from '@/lib/invitation';
+import {sandboxKey,reference,verified,flutterwave} from '@/lib/flutterwave';
 import { inviteMessage } from '@/lib/freelancers';
 import { industries } from '@/lib/industries';
 import { requireBusinessFunds } from '@/lib/business-funding';
@@ -15,7 +16,7 @@ function check(error:{message:string}|null){if(error)throw new Error(error.messa
 async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}){try{
  if(req.method!=='GET'&&req.headers.get('origin')!==req.nextUrl.origin)return NextResponse.json({error:'Invalid request origin.'},{status:403});
  const {path}=await params;
- const simulation=process.env.NODE_ENV!=='production'||process.env.VERCEL_ENV==='preview'||process.env.KONTRACT_STAGING==='1';
+ const simulation=process.env.NODE_ENV!=='production'||process.env.VERCEL_ENV==='preview';
  if(req.method==='POST'&&path[0]==='voucher-check'){
   const noStore={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'};
   if(!simulation||!process.env.NEXT_PUBLIC_SUPABASE_URL||!process.env.SUPABASE_SERVICE_ROLE_KEY)return NextResponse.json({error:'Voucher lookup is not connected here. Sample vouchers work on the issuing browser only.'},{status:503,headers:noStore});
@@ -110,6 +111,35 @@ async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}
  if(req.method!=='POST')return NextResponse.json({error:'Not found.'},{status:404});
  const body=await req.json();
  switch(path[0]){
+ case 'flutterwave-start':
+ case 'flutterwave-verify':{
+  const key=sandboxKey();
+  const input=z.object({contract:z.uuid(),milestone:z.string().min(1).max(100),version:z.number().int().positive(),tx_ref:z.string().optional()}).parse(body);
+  const c=await getContract(input.contract);
+  if(c.clientId!==actor||!user.email_confirmed_at||!user.email)throw new Error('Sign in as the verified client to fund this milestone.');
+  const m=c.milestones.find(x=>x.id===input.milestone);
+  if(!m||c.version!==input.version)throw new Error('The agreement has changed. Review the current terms.');
+  const ref=reference(key,[actor,c.id,c.version,m.id,m.amount]);
+  const confirming=path[0]==='flutterwave-verify';
+  if(confirming&&input.tx_ref!==ref)throw new Error('Payment reference mismatch.');
+  if(confirming&&c.receipts?.some(r=>r.reference===ref))return NextResponse.json({confirmed:true});
+  if(m.state!=='unfunded')throw new Error('This milestone is already funded.');
+  let next=transition(c,actor,{type:'fund',version:c.version,milestoneId:m.id,paymentMethod:'flutterwave'});
+  if(c.status==='pending'&&c.creatorId!==actor)next=transition(next,actor,{type:'approve',version:c.version});
+  if(!confirming){
+   const callback=new URL(c.businessId?'/workspace/business':'/workspace',req.nextUrl.origin);
+   callback.search=new URLSearchParams({flw_contract:c.id,flw_milestone:m.id,flw_version:String(c.version)}).toString();
+   const checkout=await flutterwave('payments',key,{tx_ref:ref,amount:(m.amount/100).toFixed(2),currency:'NGN',customer:{email:user.email},redirect_url:callback.href});
+   const link=new URL(checkout.link);if(link.origin!=='https://checkout.flutterwave.com')throw new Error('Unexpected checkout address.');
+   return NextResponse.json({link:link.href});
+  }
+  const payment=await flutterwave('transactions/verify_by_reference?tx_ref='+encodeURIComponent(ref),key);
+  if(!verified(payment,ref,m.amount))throw new Error('Flutterwave has not verified the expected NGN payment.');
+  next.receipts!.at(-1)!.reference=ref;next.revision=c.revision+1;
+  const saved=await admin.rpc('save_contract',{p_id:c.id,p_actor:actor,p_expected:c.revision,p_data:next});check(saved.error);
+  if(!saved.data)throw new Error('The agreement was updated. Refresh this page to verify again.');
+  return NextResponse.json({confirmed:true});
+ }
  case 'personal-funds':{
   if(!simulation)throw new Error('Test funding is disabled.');
   const input=z.discriminatedUnion('action',[z.object({action:z.literal('top_up'),amount:z.number().int().min(100).max(10_000_000_000)}),z.object({action:z.literal('activate_credit')})]).parse(body);
@@ -152,6 +182,7 @@ async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}
   return NextResponse.json({contract:c},{status:201});
  }
  case 'command':{
+  if(!simulation&&['fund','release','limit','reserve','redeem','use_voucher','cancel_credit'].includes(body.type))throw new Error('Payments, payouts and credit are not available at launch.');
   if(body.type==='use_voucher')return NextResponse.json({error:'Only an authorized receiving desk can confirm usage.'},{status:403});
   const cmd=body as Command;if(cmd.type==='fund'&&cmd.paymentMethod)z.enum(['wallet','card','paystack','flutterwave','crypto','pay_later']).parse(cmd.paymentMethod);if(cmd.type==='reserve')z.uuid().parse(cmd.requestId);let token:string|undefined;
   if(cmd.type==='send'){token=randomBytes(32).toString('hex');cmd.hash=hash(token);cmd.expires=new Date(Date.now()+7*86400000).toISOString();}

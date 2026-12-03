@@ -29,7 +29,7 @@ export function BusinessProjects({capacity,jobs,applications,busy,onPost,onInvit
         return <article key={job.id} className="panel business-job">
           <div className="business-job-main">
             <span className="business-profile-icon"><BriefcaseBusiness size={19}/></span>
-            <div><span className="small muted">{job.skill}</span><h2>{job.title}</h2><p className="prose"><FormattedText text={job.scope}/></p></div>
+            <div><h2>{job.title}</h2><span className="small muted">{job.skill}</span><p className="prose"><FormattedText text={job.scope}/></p></div>
             <div className="business-job-amount"><span className={`badge ${job.status==='open'?'green':'gray'}`}>{job.status}</span><strong>{money(job.budget)}</strong></div>
           </div>
           <div className="business-job-footer">

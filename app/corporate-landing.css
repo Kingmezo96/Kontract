@@ -30,6 +30,9 @@
 .corporate-hero { position: relative; isolation: isolate; min-height: clamp(500px, 46vw, 685px); display: grid; place-items: center; border-radius: clamp(18px, 2.4vw, 37px); overflow: hidden; background: #233525; color: #fff; }
 .corporate-hero-image, .corporate-feature-photo img { object-fit: cover; }
 .corporate-hero-image { z-index: -2; }
+.corporate-hero-film { position:absolute;inset:0;width:100%;height:100%;background:#233525 url('/kontract-hero.jpg') center/cover; }
+.corporate-film-toggle { position:absolute;right:18px;bottom:18px;z-index:1;display:grid;place-items:center;width:44px;height:44px;border:1px solid #ffffff90;border-radius:50%;color:white;background:#12241bd9;cursor:pointer; }
+.corporate-film-toggle:focus-visible { outline:3px solid white;outline-offset:3px; }
 .corporate-hero-shade { position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse at center,#0f1d12a6 5%,#101d126e 50%,#0c161033 100%),linear-gradient(0deg,#09151087,transparent 44%); }
 .corporate-hero-content { padding: 55px 24px 74px; text-align: center; max-width: 800px; }
 .corporate-kicker { display: inline-flex; align-items: center; gap: 8px; color: var(--corp-green); font-size: 11px; font-weight: 800; line-height: 1.4; text-transform: uppercase; letter-spacing: .12em; }
